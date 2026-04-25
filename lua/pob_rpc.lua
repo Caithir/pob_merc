@@ -59,8 +59,21 @@ end
 
 ------------------------------------------------------------------------------
 -- Handlers
+--
+-- Two layers:
+--   1. Built-in handlers below (always present): bridge introspection +
+--      file-backed save/load that the upstream API doesn't cover.
+--   2. Optional upstream handlers from <POB_FORK_PATH>/API/Handlers.lua, which
+--      are merged in after pob.load. They cover stats/items/skills/tree/config.
 ------------------------------------------------------------------------------
 local H = {}
+
+local function deep_keys(t)
+    local keys = {}
+    for k in pairs(t) do keys[#keys + 1] = k end
+    table.sort(keys)
+    return keys
+end
 
 H.ping = function(_)
     return { pong = true, pob_loaded = pob_loaded, pob_path = pob_path }
@@ -68,25 +81,50 @@ end
 
 H["pob.load"] = function(_)
     ensure_pob()
-    return { ok = true, pob_loaded = true }
+    return { ok = true, pob_loaded = true, methods = deep_keys(H) }
 end
+
+H.list_methods = function(_)
+    return deep_keys(H)
+end
+
+local CLASS_IDS = {
+    Scion = 0, Marauder = 1, Ranger = 2, Witch = 3,
+    Duelist = 4, Templar = 5, Shadow = 6,
+}
 
 H["build.new"] = function(params)
     ensure_pob()
-    local class_name = params and params.class_name or "Scion"
-    local ascendancy = params and params.ascendancy or "None"
-    -- main:LoadBuildFromXML reuses the new-build path when given a minimal xml.
-    -- Simpler: rely on build.Init.
-    build:Init(false, "Untitled", nil)
-    if build.spec and build.spec.SelectClass then
-        build.spec:SelectClass(class_name)
-        if ascendancy and ascendancy ~= "None" and build.spec.SelectAscendClass then
-            build.spec:SelectAscendClass(ascendancy)
+    local class_arg = params and params.class_name
+    local ascend_arg = params and params.ascendancy
+    if _G.newBuild then _G.newBuild() end
+    if build and build.spec and build.spec.SelectClass then
+        local class_id
+        if type(class_arg) == "number" then
+            class_id = class_arg
+        elseif type(class_arg) == "string" and CLASS_IDS[class_arg] then
+            class_id = CLASS_IDS[class_arg]
+        end
+        if class_id and class_id ~= 0 then
+            -- Skip when 0/Scion: that's the default newBuild() state.
+            build.spec:SelectClass(class_id)
+        end
+        -- Ascendancy: number = direct id; string = look up in current class.
+        if ascend_arg and ascend_arg ~= "None" and build.spec.SelectAscendClass then
+            local ascend_id
+            if type(ascend_arg) == "number" then
+                ascend_id = ascend_arg
+            elseif type(ascend_arg) == "string" and build.spec.curClass and build.spec.curClass.classes then
+                for id, info in pairs(build.spec.curClass.classes) do
+                    if info.name == ascend_arg then ascend_id = id; break end
+                end
+            end
+            if ascend_id then build.spec:SelectAscendClass(ascend_id) end
         end
     end
     return {
-        class = build.spec and build.spec.curClassName or class_name,
-        ascendancy = build.spec and build.spec.curAscendClassName or ascendancy,
+        class = build.spec and build.spec.curClassName or nil,
+        ascendancy = build.spec and build.spec.curAscendClassName or nil,
     }
 end
 
@@ -95,8 +133,12 @@ H["build.load"] = function(params)
     if not params or not params.path then
         error("build.load requires params.path")
     end
-    build:Init(false, params.path)
-    build:LoadDBFile(params.path, true)
+    local f, ferr = io.open(params.path, "r")
+    if not f then error("could not open " .. params.path .. ": " .. tostring(ferr)) end
+    local xml = f:read("*a")
+    f:close()
+    if not _G.loadBuildFromXML then error("loadBuildFromXML not available") end
+    _G.loadBuildFromXML(xml, params.path)
     return H["build.info"](nil)
 end
 
@@ -105,19 +147,107 @@ H["build.save"] = function(params)
     if not params or not params.path then
         error("build.save requires params.path")
     end
-    build.dbFileName = params.path
-    build:SaveDBFile()
-    return { saved_to = params.path }
+    -- Prefer upstream export if available (handles all subtabs cleanly).
+    local xml
+    if _UPSTREAM and _UPSTREAM.export_build_xml then
+        local out, err = _UPSTREAM.export_build_xml()
+        if not out then error("export_build_xml failed: " .. tostring(err)) end
+        xml = out
+    elseif build and build.SaveDBFile then
+        build.dbFileName = params.path
+        build:SaveDBFile()
+        return { saved_to = params.path }
+    else
+        error("no save mechanism available")
+    end
+    local f, ferr = io.open(params.path, "w")
+    if not f then error("could not write " .. params.path .. ": " .. tostring(ferr)) end
+    f:write(xml)
+    f:close()
+    return { saved_to = params.path, bytes = #xml }
 end
 
 H["build.info"] = function(_)
     ensure_pob()
-    return {
-        class = build.spec and build.spec.curClassName or nil,
-        ascendancy = build.spec and build.spec.curAscendClassName or nil,
-        level = build.characterLevel,
-        main_skill_index = build.mainSocketGroup,
-    }
+    local info = {}
+    if _UPSTREAM and _UPSTREAM.get_build_info then
+        local upstream, err = _UPSTREAM.get_build_info()
+        if upstream then info = upstream
+        elseif err then error(err) end
+    end
+    -- Fall back to spec values when buildClassName isn't populated yet (common
+    -- for in-memory builds created via build.new before a save+load cycle).
+    if not info.className and build and build.spec then
+        info.className = build.spec.curClassName
+    end
+    if not info.ascendClassName and build and build.spec then
+        info.ascendClassName = build.spec.curAscendClassName
+    end
+    info.level = info.level or (build and build.characterLevel)
+    info.main_skill_index = build and build.mainSocketGroup
+    return info
+end
+
+------------------------------------------------------------------------------
+-- Upstream handler integration
+--
+-- After ensure_pob() succeeds, attempt to load API/Handlers.lua + BuildOps.lua
+-- from POB_FORK_PATH and merge handlers we don't already define. Also keep a
+-- direct reference to BuildOps as _UPSTREAM so our own handlers (e.g. save)
+-- can reuse it.
+------------------------------------------------------------------------------
+local UPSTREAM_LOADED = false
+_UPSTREAM = nil
+
+local function load_upstream()
+    if UPSTREAM_LOADED then return end
+    UPSTREAM_LOADED = true
+    local ok_ops, ops = pcall(require, "API.BuildOps")
+    if not ok_ops then
+        local ok2, ops2 = pcall(dofile, pob_path .. "/API/BuildOps.lua")
+        if ok2 then ops = ops2 else ops = nil end
+    end
+    if ops then _UPSTREAM = ops end
+    local ok_h, mod = pcall(require, "API.Handlers")
+    if not ok_h then
+        local ok2, mod2 = pcall(dofile, pob_path .. "/API/Handlers.lua")
+        if ok2 then mod = mod2 else return end
+    end
+    if not (mod and mod.handlers) then return end
+    for name, fn in pairs(mod.handlers) do
+        if H[name] == nil then
+            -- Wrap to translate upstream envelope (`{ok=true/false, ...}`) into
+            -- raised errors / unwrapped payloads.
+            H[name] = function(params)
+                local res = fn(params or {})
+                if type(res) == "table" then
+                    if res.ok == false then
+                        error(tostring(res.error or "upstream handler returned error"))
+                    end
+                    if res.ok == true then
+                        local payload = {}
+                        local count = 0
+                        for k, v in pairs(res) do
+                            if k ~= "ok" then payload[k] = v; count = count + 1 end
+                        end
+                        if count == 0 then return { ok = true } end
+                        if count == 1 then
+                            for _, v in pairs(payload) do return v end
+                        end
+                        return payload
+                    end
+                end
+                return res
+            end
+        end
+    end
+end
+
+-- Hook ensure_pob to load upstream after PoB initialisation.
+local _ensure_pob_inner = ensure_pob
+ensure_pob = function()
+    _ensure_pob_inner()
+    load_upstream()
 end
 
 ------------------------------------------------------------------------------
