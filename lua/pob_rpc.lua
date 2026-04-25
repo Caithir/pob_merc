@@ -18,6 +18,7 @@ pob_path = pob_path:gsub("[/\\]+$", "")
 package.path = table.concat({
     pob_path .. "/?.lua",
     pob_path .. "/lua/?.lua",
+    pob_path .. "/../runtime/lua/?.lua",
     package.path,
 }, ";")
 
@@ -27,12 +28,32 @@ if not ok then
     os.exit(3)
 end
 
+-- Hold an exclusive handle to the real stdout for JSON-RPC traffic; any other
+-- output (HeadlessWrapper status prints, errors, debug) goes to stderr.
+local OUT = io.stdout
+OUT:setvbuf("no")
+io.stderr:setvbuf("no")
+
+local function emit(obj)
+    OUT:write(dkjson.encode(obj) .. "\n")
+end
+
 local pob_loaded = false
 local function ensure_pob()
     if pob_loaded then return end
-    -- HeadlessWrapper assumes cwd = pob src dir; we rely on the parent process
-    -- to chdir before exec. It populates the global `build`, `main`, etc.
-    dofile(pob_path .. "/HeadlessWrapper.lua")
+    -- Quarantine PoB's own stdout chatter to stderr so it doesn't corrupt JSON.
+    local _print = print
+    print = function(...)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
+        io.stderr:write(table.concat(parts, "\t") .. "\n")
+    end
+    io.output(io.stderr)
+    local ok2, err = pcall(dofile, pob_path .. "/HeadlessWrapper.lua")
+    print = _print
+    if not ok2 then
+        error("HeadlessWrapper failed: " .. tostring(err))
+    end
     pob_loaded = true
 end
 
@@ -102,11 +123,9 @@ end
 ------------------------------------------------------------------------------
 -- RPC loop
 ------------------------------------------------------------------------------
-io.stdout:setvbuf("no")
-io.stderr:setvbuf("no")
 
 -- Banner so the parent knows we're alive.
-io.write(dkjson.encode({ event = "ready", protocol = 1 }) .. "\n")
+emit({ event = "ready", protocol = 1 })
 
 while true do
     local line = io.read("*l")
@@ -114,25 +133,20 @@ while true do
     if #line > 0 then
         local req, _, perr = dkjson.decode(line)
         if perr or type(req) ~= "table" then
-            io.write(dkjson.encode({
-                error = { code = -32700, message = "parse error: " .. tostring(perr) },
-            }) .. "\n")
+            emit({ error = { code = -32700, message = "parse error: " .. tostring(perr) } })
         else
             local handler = H[req.method]
             if not handler then
-                io.write(dkjson.encode({
+                emit({
                     id = req.id,
                     error = { code = -32601, message = "method not found: " .. tostring(req.method) },
-                }) .. "\n")
+                })
             else
                 local ok2, result = pcall(handler, req.params)
                 if ok2 then
-                    io.write(dkjson.encode({ id = req.id, result = result }) .. "\n")
+                    emit({ id = req.id, result = result })
                 else
-                    io.write(dkjson.encode({
-                        id = req.id,
-                        error = { code = -32000, message = tostring(result) },
-                    }) .. "\n")
+                    emit({ id = req.id, error = { code = -32000, message = tostring(result) } })
                 end
             end
         end
