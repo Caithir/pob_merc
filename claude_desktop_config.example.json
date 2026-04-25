@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "pob": {
+      "command": "C:\\projects\\pob-mcp-python\\.venv\\Scripts\\pob-mcp.exe",
+      "env": {
+        "POB_FORK_PATH": "C:\\path\\to\\PathOfBuilding\\src",
+        "POB_CMD": "luajit",
+        "POB_DIRECTORY": "C:\\Users\\YOU\\Documents\\Path of Building\\Builds",
+        "POB_EXE_PATH": "C:\\Program Files (x86)\\Path of Building Community\\Path of Building.exe",
+        "POB_TIMEOUT_MS": "10000"
+      }
+    }
+  }
+}
