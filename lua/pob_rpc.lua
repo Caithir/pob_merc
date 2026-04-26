@@ -149,6 +149,34 @@ H["build.load"] = function(params)
     return H["build.info"](nil)
 end
 
+H["build.import_xml"] = function(params)
+    ensure_pob()
+    if not params or type(params.xml) ~= "string" or params.xml == "" then
+        error("build.import_xml requires params.xml (non-empty string)")
+    end
+    if not _G.loadBuildFromXML then error("loadBuildFromXML not available") end
+    -- Persist to a temp file under the PoB build dir so any code path that
+    -- looks at build.dbFileName has a real path to point at.
+    local tmp_name = "pob_mcp_import_" .. tostring(os.time()) .. "_" .. tostring(math.random(1, 1e6)) .. ".xml"
+    local tmp_path = pob_path .. "/Builds/" .. tmp_name
+    local f, ferr = io.open(tmp_path, "w")
+    if not f then
+        -- Fall back to os.tmpname() if the Builds dir isn't writable.
+        tmp_path = os.tmpname()
+        f, ferr = io.open(tmp_path, "w")
+        if not f then error("could not open temp file: " .. tostring(ferr)) end
+    end
+    f:write(params.xml)
+    f:close()
+    _G.loadBuildFromXML(params.xml, tmp_path)
+    local info = H["build.info"](nil)
+    if type(info) == "table" then
+        info.imported_from = tmp_path
+        info.bytes = #params.xml
+    end
+    return info
+end
+
 H["build.save"] = function(params)
     ensure_pob()
     if not params or not params.path then

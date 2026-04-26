@@ -12,6 +12,7 @@ import json
 import logging
 import subprocess
 import threading
+import time
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -110,18 +111,50 @@ class LuaBridge:
         with self._lock:
             assert self._proc and self._proc.stdin and self._proc.stdout
             try:
+                start_time = time.monotonic()
                 self._proc.stdin.write(line)
                 self._proc.stdin.flush()
             except OSError as e:
                 self._dump_stderr_and_die(f"failed writing to bridge: {e}")
             raw = self._readline()
+            duration_ms = (time.monotonic() - start_time) * 1000
         try:
             response = json.loads(raw)
         except json.JSONDecodeError as e:
+            log.debug(
+                "rpc.call",
+                extra={
+                    "method": method,
+                    "param_keys": list((params or {}).keys()),
+                    "duration_ms": duration_ms,
+                    "ok": False,
+                    "error": f"invalid JSON response: {e}",
+                },
+            )
             raise LuaBridgeError(f"invalid JSON response: {raw!r}: {e}") from e
         if "error" in response:
             err = response["error"]
+            log.debug(
+                "rpc.call",
+                extra={
+                    "method": method,
+                    "param_keys": list((params or {}).keys()),
+                    "duration_ms": duration_ms,
+                    "ok": False,
+                    "error_code": err.get("code", -1),
+                    "error_message": err.get("message", "unknown"),
+                },
+            )
             raise LuaRPCError(err.get("code", -1), err.get("message", "unknown"))
+        log.debug(
+            "rpc.call",
+            extra={
+                "method": method,
+                "param_keys": list((params or {}).keys()),
+                "duration_ms": duration_ms,
+                "ok": True,
+            },
+        )
         return response.get("result")
 
     # ------------------------------------------------------------------ internals
