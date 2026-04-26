@@ -41,18 +41,20 @@ end
 local pob_loaded = false
 local upstream_loaded = false
 
+-- Quarantine PoB's own stdout chatter to stderr so it doesn't corrupt JSON.
+-- ConPrintf and friends call `print` lazily (e.g. when build.load triggers a
+-- new tree version download), so the override must be permanent, not just
+-- scoped to HeadlessWrapper bootstrap.
+print = function(...)
+    local parts = {}
+    for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
+    io.stderr:write(table.concat(parts, "\t") .. "\n")
+end
+io.output(io.stderr)
+
 local function ensure_pob()
     if pob_loaded then return end
-    -- Quarantine PoB's own stdout chatter to stderr so it doesn't corrupt JSON.
-    local _print = print
-    print = function(...)
-        local parts = {}
-        for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
-        io.stderr:write(table.concat(parts, "\t") .. "\n")
-    end
-    io.output(io.stderr)
     local ok2, err = pcall(dofile, pob_path .. "/HeadlessWrapper.lua")
-    print = _print
     if not ok2 then
         error("HeadlessWrapper failed: " .. tostring(err))
     end
