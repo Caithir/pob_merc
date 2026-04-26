@@ -261,7 +261,13 @@ def test_multi_build_isolation(bridge: LuaBridge, tmp_path: Path) -> None:
     b_index = grp_b.get("groupIndex") or grp_b.get("index") or 1
     bridge.call(
         "add_gem",
-        {"groupIndex": b_index, "gemName": "Burning Arrow", "level": 20, "quality": 0, "enabled": True},
+        {
+            "groupIndex": b_index,
+            "gemName": "Burning Arrow",
+            "level": 20,
+            "quality": 0,
+            "enabled": True,
+        },
     )
     bridge.call("build.save", {"path": str(b_path)})
 
