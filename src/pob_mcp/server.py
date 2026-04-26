@@ -17,6 +17,7 @@ from pob_mcp.tools.import_build import ImportTools
 from pob_mcp.tools.items import ItemTools
 from pob_mcp.tools.lifecycle import LifecycleTools
 from pob_mcp.tools.skills import SkillTools
+from pob_mcp.tools.trade import TradeTools
 from pob_mcp.tools.tree import TreeTools
 
 log = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ def build_app() -> FastMCP:
         ConfigStatsTools(bridge),
         CompareTools(bridge),
         GuiTools(gui_bridge),
+        TradeTools(),
     )
 
     app = FastMCP("pob-mcp")
