@@ -5,14 +5,21 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from pob_mcp.bridge.lua_bridge import LuaBridge
+from pob_mcp.tools._base import BridgeToolBase
 
 
-class LifecycleTools:
+class LifecycleTools(BridgeToolBase):
     """Holds the singleton LuaBridge instance for the server's lifetime."""
 
-    def __init__(self, bridge: LuaBridge):
-        self.bridge = bridge
+    MCP_TOOLS = (
+        "pob_start",
+        "pob_stop",
+        "pob_ping",
+        "pob_new_build",
+        "pob_load_build",
+        "pob_save_build",
+        "pob_build_info",
+    )
 
     async def pob_start(self) -> dict[str, Any]:
         """Start the LuaJIT subprocess. Returns the ready banner."""
@@ -25,26 +32,25 @@ class LifecycleTools:
 
     async def pob_ping(self) -> dict[str, Any]:
         """Health check; does not require PoB to be loaded."""
-        return await asyncio.to_thread(self.bridge.call, "ping")
+        return await self._call("ping")
 
     async def pob_new_build(
         self, class_name: str = "Scion", ascendancy: str = "None"
     ) -> dict[str, Any]:
         """Create a new in-memory build."""
-        return await asyncio.to_thread(
-            self.bridge.call,
+        return await self._call(
             "build.new",
             {"class_name": class_name, "ascendancy": ascendancy},
         )
 
     async def pob_load_build(self, path: str) -> dict[str, Any]:
         """Load a build XML from disk."""
-        return await asyncio.to_thread(self.bridge.call, "build.load", {"path": path})
+        return await self._call("build.load", {"path": path})
 
     async def pob_save_build(self, path: str) -> dict[str, Any]:
         """Save the current in-memory build to a path."""
-        return await asyncio.to_thread(self.bridge.call, "build.save", {"path": path})
+        return await self._call("build.save", {"path": path})
 
     async def pob_build_info(self) -> dict[str, Any]:
         """Class/ascendancy/level of the currently loaded build."""
-        return await asyncio.to_thread(self.bridge.call, "build.info")
+        return await self._call("build.info")

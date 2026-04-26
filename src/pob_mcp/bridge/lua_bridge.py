@@ -136,10 +136,13 @@ class LuaBridge:
         proc = self._proc
         stderr_text = ""
         if proc and proc.stderr:
-            with contextlib.suppress(OSError):
-                proc.stderr.close()
+            # Read first, then close — closing before read would race with the
+            # Lua side still writing diagnostics and lose the very output we
+            # want to surface in the exception.
             with contextlib.suppress(OSError, ValueError):
                 stderr_text = (proc.stderr.read() or b"").decode("utf-8", errors="replace")
+            with contextlib.suppress(OSError):
+                proc.stderr.close()
         if proc and proc.poll() is None:
             proc.kill()
             proc.wait(timeout=2.0)

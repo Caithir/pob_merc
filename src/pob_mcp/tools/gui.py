@@ -10,6 +10,16 @@ from pob_mcp.bridge.gui_bridge import GuiBridge
 
 
 class GuiTools:
+    MCP_TOOLS = (
+        "gui_launch",
+        "gui_connect",
+        "gui_close",
+        "gui_screenshot",
+        "gui_click",
+        "gui_type",
+        "gui_hotkey",
+    )
+
     def __init__(self, bridge: GuiBridge):
         self.bridge = bridge
 

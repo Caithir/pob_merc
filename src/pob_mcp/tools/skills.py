@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
-from pob_mcp.bridge.lua_bridge import LuaBridge
+from pob_mcp.tools._base import BridgeToolBase
 
 
-class SkillTools:
-    def __init__(self, bridge: LuaBridge):
-        self.bridge = bridge
+class SkillTools(BridgeToolBase):
+    MCP_TOOLS = (
+        "skills_list",
+        "skills_set_main",
+        "skills_create_group",
+        "skills_add_gem",
+        "skills_set_gem_level",
+        "skills_set_gem_quality",
+        "skills_remove_gem",
+        "skills_remove_group",
+    )
 
     async def skills_list(self) -> dict[str, Any]:
         """List all socket groups with gems, levels, and quality."""
-        return await asyncio.to_thread(self.bridge.call, "get_skills")
+        return await self._call("get_skills")
 
     async def skills_set_main(
         self, main_socket_group: int, main_active_skill: int | None = None
@@ -23,7 +30,7 @@ class SkillTools:
         params: dict[str, Any] = {"mainSocketGroup": main_socket_group}
         if main_active_skill is not None:
             params["mainActiveSkill"] = main_active_skill
-        return await asyncio.to_thread(self.bridge.call, "set_main_selection", params)
+        return await self._call("set_main_selection", params)
 
     async def skills_create_group(
         self,
@@ -41,7 +48,7 @@ class SkillTools:
             params["label"] = label
         if slot:
             params["slot"] = slot
-        return await asyncio.to_thread(self.bridge.call, "create_socket_group", params)
+        return await self._call("create_socket_group", params)
 
     async def skills_add_gem(
         self,
@@ -65,13 +72,12 @@ class SkillTools:
         }
         if quality_id:
             params["qualityId"] = quality_id
-        return await asyncio.to_thread(self.bridge.call, "add_gem", params)
+        return await self._call("add_gem", params)
 
     async def skills_set_gem_level(
         self, group_index: int, gem_index: int, level: int
     ) -> dict[str, Any]:
-        return await asyncio.to_thread(
-            self.bridge.call,
+        return await self._call(
             "set_gem_level",
             {"groupIndex": group_index, "gemIndex": gem_index, "level": level},
         )
@@ -91,18 +97,14 @@ class SkillTools:
         }
         if quality_id:
             params["qualityId"] = quality_id
-        return await asyncio.to_thread(self.bridge.call, "set_gem_quality", params)
+        return await self._call("set_gem_quality", params)
 
     async def skills_remove_gem(
         self, group_index: int, gem_index: int
     ) -> dict[str, Any]:
-        return await asyncio.to_thread(
-            self.bridge.call,
-            "remove_gem",
-            {"groupIndex": group_index, "gemIndex": gem_index},
+        return await self._call(
+            "remove_gem", {"groupIndex": group_index, "gemIndex": gem_index}
         )
 
     async def skills_remove_group(self, group_index: int) -> dict[str, Any]:
-        return await asyncio.to_thread(
-            self.bridge.call, "remove_skill", {"groupIndex": group_index}
-        )
+        return await self._call("remove_skill", {"groupIndex": group_index})

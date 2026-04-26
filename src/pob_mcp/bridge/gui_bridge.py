@@ -76,7 +76,11 @@ class GuiBridge:
             raise GuiBridgeError(f"PoB exe not found: {path}")
         log.info("launching %s", path)
         self._spawned = subprocess.Popen(
-            [str(path)], cwd=str(Path(path).parent)
+            [str(path)],
+            cwd=str(Path(path).parent),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         deadline = time.monotonic() + wait_seconds
         last_err: Exception | None = None

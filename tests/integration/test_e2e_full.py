@@ -1,50 +1,27 @@
-"""Full-lifecycle e2e tests against real PoB.
-
-Skipped unless ``POB_INTEGRATION=1`` and ``POB_FORK_PATH`` are set.
-"""
+"""Full-lifecycle e2e tests against real PoB."""
 
 from __future__ import annotations
 
-import os
-import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from pob_mcp.bridge.lua_bridge import LuaBridge
-from pob_mcp.config import Settings
 from pob_mcp.tools.config_stats import ConfigStatsTools
 from pob_mcp.tools.items import ItemTools
 from pob_mcp.tools.lifecycle import LifecycleTools
 from pob_mcp.tools.skills import SkillTools
 from pob_mcp.tools.tree import TreeTools
 
-pytestmark = pytest.mark.skipif(
-    os.environ.get("POB_INTEGRATION") != "1" or not os.environ.get("POB_FORK_PATH"),
-    reason="set POB_INTEGRATION=1 and POB_FORK_PATH to run",
-)
-
 
 @pytest.fixture
-async def started_bridge(tmp_path: Path):
-    luajit = shutil.which(os.environ.get("POB_CMD", "luajit"))
-    if not luajit:
-        pytest.skip("luajit not on PATH")
-    settings = Settings(
-        pob_fork_path=Path(os.environ["POB_FORK_PATH"]),
-        pob_cmd=luajit,
-        pob_directory=tmp_path,
-        pob_exe_path=None,
-        timeout_ms=30000,
-    )
-    bridge = LuaBridge(settings)
-    bridge.start()
+def started_bridge(bridge: LuaBridge) -> Iterator[LuaBridge]:
     bridge.call("pob.load")
     yield bridge
-    bridge.stop()
 
 
-async def test_full_lifecycle_witch(started_bridge, tmp_path: Path):
+async def test_full_lifecycle_witch(started_bridge: LuaBridge, tmp_path: Path):
     lifecycle = LifecycleTools(started_bridge)
     tree = TreeTools(started_bridge)
     skills = SkillTools(started_bridge)
@@ -98,7 +75,7 @@ async def test_full_lifecycle_witch(started_bridge, tmp_path: Path):
     assert reloaded.get("level") == 90
 
 
-async def test_method_discovery(started_bridge):
+async def test_method_discovery(started_bridge: LuaBridge):
     methods = started_bridge.call("list_methods")
     # Should include both our built-ins and upstream handlers.
     expected = {

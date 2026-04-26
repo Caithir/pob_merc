@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
-from pob_mcp.bridge.lua_bridge import LuaBridge
+from pob_mcp.tools._base import BridgeToolBase
 
 
-class ItemTools:
-    def __init__(self, bridge: LuaBridge):
-        self.bridge = bridge
+class ItemTools(BridgeToolBase):
+    MCP_TOOLS = (
+        "items_list",
+        "items_add_from_text",
+        "flask_set_active",
+    )
 
     async def items_list(self) -> list[dict[str, Any]]:
         """List all items (equipped and unequipped) in the build."""
-        return await asyncio.to_thread(self.bridge.call, "get_items")
+        return await self._call("get_items")
 
     async def items_add_from_text(
         self, text: str, slot_name: str | None = None, no_auto_equip: bool = False
@@ -28,10 +30,10 @@ class ItemTools:
         params: dict[str, Any] = {"text": text, "noAutoEquip": no_auto_equip}
         if slot_name:
             params["slotName"] = slot_name
-        return await asyncio.to_thread(self.bridge.call, "add_item_text", params)
+        return await self._call("add_item_text", params)
 
     async def flask_set_active(self, index: int, active: bool) -> dict[str, Any]:
         """Toggle a flask (1..5) active/inactive."""
-        return await asyncio.to_thread(
-            self.bridge.call, "set_flask_active", {"index": index, "active": active}
+        return await self._call(
+            "set_flask_active", {"index": index, "active": active}
         )

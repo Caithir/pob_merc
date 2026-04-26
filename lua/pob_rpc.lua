@@ -39,6 +39,8 @@ local function emit(obj)
 end
 
 local pob_loaded = false
+local upstream_loaded = false
+
 local function ensure_pob()
     if pob_loaded then return end
     -- Quarantine PoB's own stdout chatter to stderr so it doesn't corrupt JSON.
@@ -76,7 +78,12 @@ local function deep_keys(t)
 end
 
 H.ping = function(_)
-    return { pong = true, pob_loaded = pob_loaded, pob_path = pob_path }
+    return {
+        pong = true,
+        pob_loaded = pob_loaded,
+        upstream_loaded = upstream_loaded,
+        pob_path = pob_path,
+    }
 end
 
 H["pob.load"] = function(_)
@@ -196,12 +203,32 @@ end
 -- direct reference to BuildOps as _UPSTREAM so our own handlers (e.g. save)
 -- can reuse it.
 ------------------------------------------------------------------------------
-local UPSTREAM_LOADED = false
+local UPSTREAM_ATTEMPTED = false
 _UPSTREAM = nil
 
+-- Envelope unwrap rule for upstream handlers:
+--   Upstream returns `{ ok = true/false, <payload keys...> }`.
+--   We strip the `ok` flag, then:
+--     * 0 remaining keys -> return `{ ok = true }` (acknowledgement).
+--     * 1 remaining key  -> unwrap and return that single value directly,
+--                            so callers see the payload, not a dict wrapper.
+--     * 2+ keys          -> return the stripped table as-is.
+local function unwrap_envelope(res)
+    local payload = {}
+    local count = 0
+    for k, v in pairs(res) do
+        if k ~= "ok" then payload[k] = v; count = count + 1 end
+    end
+    if count == 0 then return { ok = true } end
+    if count == 1 then
+        for _, v in pairs(payload) do return v end
+    end
+    return payload
+end
+
 local function load_upstream()
-    if UPSTREAM_LOADED then return end
-    UPSTREAM_LOADED = true
+    if UPSTREAM_ATTEMPTED then return end
+    UPSTREAM_ATTEMPTED = true
     local ok_ops, ops = pcall(require, "API.BuildOps")
     if not ok_ops then
         local ok2, ops2 = pcall(dofile, pob_path .. "/API/BuildOps.lua")
@@ -211,9 +238,15 @@ local function load_upstream()
     local ok_h, mod = pcall(require, "API.Handlers")
     if not ok_h then
         local ok2, mod2 = pcall(dofile, pob_path .. "/API/Handlers.lua")
-        if ok2 then mod = mod2 else return end
+        if ok2 then mod = mod2 else
+            io.stderr:write("pob_rpc: upstream API.Handlers not loaded: " .. tostring(mod2) .. "\n")
+            return
+        end
     end
-    if not (mod and mod.handlers) then return end
+    if not (mod and mod.handlers) then
+        io.stderr:write("pob_rpc: upstream API.Handlers has no handlers table\n")
+        return
+    end
     for name, fn in pairs(mod.handlers) do
         if H[name] == nil then
             -- Wrap to translate upstream envelope (`{ok=true/false, ...}`) into
@@ -225,22 +258,14 @@ local function load_upstream()
                         error(tostring(res.error or "upstream handler returned error"))
                     end
                     if res.ok == true then
-                        local payload = {}
-                        local count = 0
-                        for k, v in pairs(res) do
-                            if k ~= "ok" then payload[k] = v; count = count + 1 end
-                        end
-                        if count == 0 then return { ok = true } end
-                        if count == 1 then
-                            for _, v in pairs(payload) do return v end
-                        end
-                        return payload
+                        return unwrap_envelope(res)
                     end
                 end
                 return res
             end
         end
     end
+    upstream_loaded = true
 end
 
 -- Hook ensure_pob to load upstream after PoB initialisation.

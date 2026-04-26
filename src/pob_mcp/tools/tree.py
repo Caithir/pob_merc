@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
-from pob_mcp.bridge.lua_bridge import LuaBridge
+from pob_mcp.tools._base import BridgeToolBase
 
 
-class TreeTools:
-    def __init__(self, bridge: LuaBridge):
-        self.bridge = bridge
+class TreeTools(BridgeToolBase):
+    MCP_TOOLS = (
+        "tree_get",
+        "tree_set",
+        "tree_update_delta",
+        "tree_search_nodes",
+    )
 
     async def tree_get(self) -> dict[str, Any]:
         """Get the current passive tree: class, ascendancy, allocated nodes, jewels."""
-        return await asyncio.to_thread(self.bridge.call, "get_tree")
+        return await self._call("get_tree")
 
     async def tree_set(
         self,
@@ -32,7 +35,7 @@ class TreeTools:
             params["classId"] = class_id
         if ascend_class_id is not None:
             params["ascendClassId"] = ascend_class_id
-        return await asyncio.to_thread(self.bridge.call, "set_tree", params)
+        return await self._call("set_tree", params)
 
     async def tree_update_delta(
         self, allocate: list[int] | None = None, deallocate: list[int] | None = None
@@ -43,7 +46,7 @@ class TreeTools:
             params["allocate"] = allocate
         if deallocate:
             params["deallocate"] = deallocate
-        return await asyncio.to_thread(self.bridge.call, "update_tree_delta", params)
+        return await self._call("update_tree_delta", params)
 
     async def tree_search_nodes(
         self,
@@ -64,4 +67,4 @@ class TreeTools:
         }
         if node_type:
             params["nodeType"] = node_type
-        return await asyncio.to_thread(self.bridge.call, "search_nodes", params)
+        return await self._call("search_nodes", params)
